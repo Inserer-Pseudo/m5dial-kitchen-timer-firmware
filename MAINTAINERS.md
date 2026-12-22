@@ -1,13 +1,14 @@
 # Maintenance du dépôt public
 
 Ce dépôt (`Inserer-Pseudo/m5dial-kitchen-timer-firmware`) publie les binaires signés du Minuteur M5Dial.
-Son contenu est versionné dans le dépôt privé `Inserer-Pseudo/m5dial-kitchen-timer`, dossier
-`public_repo/` ; les modifications passent par une pull request ici (ruleset de `main`).
+Son contenu vient du modèle `base/public_repo/` du dépôt privé `Inserer-Pseudo/m5dial`, instancié pour ce
+produit par `base/tools/release/instantiate_public_repo.py` (étape 1 bis) ; les modifications passent
+par une pull request ici (ruleset de `main`), et une évolution du modèle arrive de la même façon.
 
 Principes (ADR-13 et ADR-14 du dépôt privé) :
 
-- **ce qui est signé vient de `main`** : un tag `v*` du dépôt privé ne fait que déclencher
-  `publish.yml` ici. Le job `build` de ce dépôt résout le tag en commit, refuse un commit absent de la
+- **ce qui est signé vient de `main`** : un tag `timer/vX.Y.Z` du dépôt privé ne fait que déclencher
+  `publish.yml` ici (avec `vX.Y.Z`). Le job `build` de ce dépôt résout le tag en commit, refuse un commit absent de la
   branche `main` privée, compile à ce SHA dans l'image ESP-IDF épinglée par digest, sans cache, et
   publie l'empreinte SHA-256 du binaire dans son résumé ;
 - **build et signature séparés** : le job `sign` ne s'exécute qu'après validation manuelle (environment
@@ -57,14 +58,30 @@ espsecure generate-signing-key --version 2 --scheme rsa3072 D:\cles\m5dial_signi
 - Ne jamais la copier dans le chat, un ticket, un e-mail ou un dépôt. `pre-commit` (hook
   `detect-private-key`) et le `.gitignore` du dépôt privé (`*.pem`) sont des filets, pas une permission.
 
-Extraire la clé publique, qui, elle, est publiée :
+Extraire la clé publique, qui, elle, est publiée. Elle vit dans le **dossier du produit** du dépôt privé
+(le modèle `base/public_repo/` ne contient aucune clé : chaque produit a la sienne) :
 
 ```powershell
-espsecure extract-public-key --version 2 --keyfile D:\cles\m5dial_signing_key.pem public_repo\keys\signing_pubkey.pem
+espsecure extract-public-key --version 2 --keyfile D:\cles\m5dial_signing_key.pem products\timer\keys\signing_pubkey.pem
 ```
 
-(commande lancée à la racine du dépôt privé ; committer `public_repo/keys/signing_pubkey.pem` sur `main`
-avant le push initial de l'étape 5).
+(commande lancée à la racine du dépôt privé). Déclarer ce fichier dans `products/timer/release.json`
+(`"public_key": "keys/signing_pubkey.pem"`, `"public_repo": "Inserer-Pseudo/m5dial-kitchen-timer-firmware"`) et committer les deux sur `main`
+avant l'étape 1 bis. `flash.ps1` et `sign_local.ps1` lisent cette clé dans `release.json`.
+
+### 1 bis. Instancier le contenu du dépôt public
+
+Depuis la racine du dépôt privé, à jour sur `main` :
+
+```powershell
+python base/tools/release/instantiate_public_repo.py --product timer --title "Minuteur M5Dial" `
+  --owner Inserer-Pseudo --source-repo Inserer-Pseudo/m5dial --public-repo Inserer-Pseudo/m5dial-kitchen-timer-firmware `
+  --public-key products/timer/keys/signing_pubkey.pem --out $env:TEMP\fw-public-content
+```
+
+`--public-key` est obligatoire : le script refuse une clé privée, et un fichier différent de celui que
+`release.json` déclare. Il remplit les jetons du modèle et écrit la clé dans `keys/signing_pubkey.pem`.
+Aucun `.pem` n'est jamais copié du modèle, donc aucune clé d'un autre produit ne peut arriver ici.
 
 ### 2. Créer le dépôt public (vide)
 
@@ -87,7 +104,7 @@ Settings › Environments › **New environment** :
 
 - **`source`** : *Deployment branches and tags* › *Selected branches and tags*, règle de branche
   **`main`** seule ; pas de *required reviewers* (le build ne fait que lire et compiler).
-- **`release`** : *Required reviewers* `Inserer-Pseudo` (*Prevent self-review* décoché : Benjamin est
+- **`release`** : *Required reviewers* `Inserer-Pseudo` (*Prevent self-review* décoché : le propriétaire est
   seul), *Allow administrators to bypass configured protection rules* **décoché**, *Deployment branches
   and tags* › règle de branche **`main`** seule.
 
@@ -132,11 +149,11 @@ gh api --method PUT $repo/actions/permissions/fork-pr-contributor-approval -f ap
 
 ### 5. Push initial du contenu
 
-Depuis la racine du dépôt privé, à jour sur `main` (clé publique comprise) :
+Le contenu instancié à l'étape 1 bis (jamais le modèle `base/public_repo/` tel quel : il garde ses jetons) :
 
 ```powershell
 gh repo clone Inserer-Pseudo/m5dial-kitchen-timer-firmware $env:TEMP\fw-public
-robocopy public_repo $env:TEMP\fw-public /E
+robocopy $env:TEMP\fw-public-content $env:TEMP\fw-public /E
 git -C $env:TEMP\fw-public add -A
 git -C $env:TEMP\fw-public commit -m "Contenu initial - installateur web, workflow de publication, clé publique"
 git -C $env:TEMP\fw-public push origin main
@@ -172,7 +189,7 @@ Vérification : `gh api $repo/rulesets`.
 
 - **`SOURCE_READ_TOKEN`**, environment `source` : un PAT *fine-grained* (Settings du compte ›
   Developer settings › Fine-grained tokens › Generate new token) avec : *Resource owner*
-  `Inserer-Pseudo`, *Repository access* **Only select repositories** › `m5dial-kitchen-timer` (le dépôt
+  `Inserer-Pseudo`, *Repository access* **Only select repositories** › `m5dial` (le dépôt
   privé), *Permissions* › Repository › **Contents : Read-only** (Metadata : Read-only est ajouté
   d'office), rien d'autre, expiration ≤ 1 an. Il sert à résoudre le tag, à vérifier que le commit est
   sur `main` (API *compare*) et au checkout. La saisie reste masquée :
@@ -197,7 +214,7 @@ Vérification : `gh api $repo/rulesets`.
   modifier les workflows), expiration ≤ 1 an.
 
   ```sh
-  gh secret set FIRMWARE_DISPATCH_TOKEN --repo Inserer-Pseudo/m5dial-kitchen-timer
+  gh secret set FIRMWARE_DISPATCH_TOKEN --repo Inserer-Pseudo/m5dial
   ```
 
 Vérification : `gh secret list --env source --repo …`, `gh secret list --env release --repo …` et
@@ -221,17 +238,17 @@ une branche : le job `build` doit échouer à « Resolve the tag ».
    deviennent celles de la version), CI de `main` au vert (automatique après la fusion de la PR). Les
    test apps des composants ne sont jamais requises : c'est un outil de développement, lancé à la main
    au besoin (case « test_apps »).
-2. Tag annoté et push :
+2. Tag annoté du produit et push (le tag nomme le produit : `timer/vX.Y.Z`, ou `timer/vX.Y.Z-rc.N`) :
 
    ```sh
-   git tag -a vX.Y.Z -m "vX.Y.Z"
-   git push origin vX.Y.Z
+   git tag -a timer/vX.Y.Z -m "timer vX.Y.Z"
+   git push origin timer/vX.Y.Z
    ```
 
-3. `release.yml` (dépôt privé, quelques secondes) vérifie la forme du tag et déclenche `publish.yml`
-   ici. Il ne compile rien.
-4. **Ici**, job `build` (~15 min, sans validation) : il résout le tag en commit dans le dépôt privé (tag
-   annoté déréférencé), **refuse un commit qui n'est pas un ancêtre de `main`**, fait le checkout à ce
+3. `release.yml` (dépôt privé) vérifie la forme du tag, compile la variante release sans jeton, publie
+   la release privée (zips non signés) puis déclenche `publish.yml` ici avec `vX.Y.Z`.
+4. **Ici**, job `build` (~15 min, sans validation) : il résout `timer/vX.Y.Z` en commit dans le dépôt
+   privé (tag annoté déréférencé), **refuse un commit qui n'est pas un ancêtre de `main`**, fait le checkout à ce
    SHA, vérifie le CHANGELOG, compile la variante release dans l'image ESP-IDF épinglée, vérifie que la
    version compilée est exactement le tag (pas de `-dirty`), puis dépose l'artefact `unsigned`.
 5. **Validation** : Actions › Publish › le run en attente. Avant *Review deployments*, lire le résumé
@@ -239,7 +256,7 @@ une branche : le job `build` doit échouer à « Resolve the tag ».
    - le **tag** est celui que vous venez de pousser, et le run a été déclenché par le dépôt privé
      (ou par vous, pour un lancement manuel) ;
    - le **commit** est le bon : dans le dépôt privé, `git fetch --tags` puis
-     `git rev-parse vX.Y.Z^{commit}` doit afficher le même SHA, et son **titre** doit être celui
+     `git rev-parse timer/vX.Y.Z^{commit}` doit afficher le même SHA, et son **titre** doit être celui
      attendu (personne n'a poussé autre chose sur `main` entre-temps) ;
    - la **version compilée** est égale au tag ;
    - la **taille** est plausible (≤ 2,4 Mo, proche de celle du build release de la CI privée pour ce
@@ -270,10 +287,11 @@ Cas particuliers :
 - **Tag hors de `main`** (branche, commit jamais fusionné) : le job `build` échoue à l'étape « Resolve
   the tag », sans rien compiler ni signer. Fusionner d'abord, puis poser le tag sur `main`.
 - **Signature locale** pour un essai sur un Dial (build release compilé sur le PC) :
-  `tools/release/sign_local.ps1 -KeyFile D:\cles\m5dial_signing_key.pem -In build-release\m5dial_kitchen_timer.bin -Out build-release\m5dial_kitchen_timer-signed.bin`
-  (dépôt privé ; le script vérifie aussi la signature avec la clé publique de ce dépôt), puis
-  `tools/flash.ps1 -Port COMx -Release -AppImage build-release\m5dial_kitchen_timer-signed.bin`, qui
-  refuse une image que `keys/signing_pubkey.pem` ne vérifie pas. Une clé jetable de répétition exige
+  `base/tools/release/sign_local.ps1 -ProductDir products/timer -KeyFile D:\cles\m5dial_signing_key.pem -In products\timer\build-release\<app_bin> -Out products\timer\build-release\timer-signed.bin`
+  (`<app_bin>` : le fichier que `build-release\project_description.json` nomme dans `app_bin`, qui suit le nom du projet
+  ESP-IDF et non celui du produit ; dépôt privé ; le script vérifie aussi la signature avec la clé publique du produit), puis
+  `base/tools/flash.ps1 -ProductDir products/timer -Port COMx -Release -AppImage products\timer\build-release\timer-signed.bin`,
+  qui refuse une image que la clé publique du produit (`public_key` de `release.json`) ne vérifie pas. Une clé jetable de répétition exige
   `-AllowForeignKey` : le Dial n'accepte alors plus que les mises à jour signées par cette clé, jusqu'à
   sa réinstallation par l'installateur web.
 
@@ -283,7 +301,8 @@ Sans Secure Boot ni eFuse (ADR-9), un Dial en release n'accepte une mise à jour
 par la clé dont la signature figure dans **l'image qu'il exécute**.
 
 - **Clé perdue** (sans sauvegarde) : plus aucune mise à jour Wi-Fi ne sera acceptée par les Dial
-  installés. Il faut générer une nouvelle clé (étape 1), remplacer `keys/signing_pubkey.pem` et
+  installés. Il faut générer une nouvelle clé (étape 1), remplacer la clé publique du produit (dans le dépôt privé,
+  puis ici `keys/signing_pubkey.pem`, par le contenu réinstancié) et
   `SIGNING_KEY_PEM`, publier une version, puis **réinstaller chaque Dial par USB** avec l'installateur
   web (sans effacement : réglages conservés). Les mises à jour Wi-Fi refonctionnent ensuite.
 - **Clé divulguée** : un tiers pourrait signer une image acceptée par les Dial, mais il lui faudrait
@@ -303,8 +322,8 @@ par la clé dont la signature figure dans **l'image qu'il exécute**.
   (date, digest amd64) dans `.github/workflows/publish.yml`, puis faire une répétition `-rc`. Un digest
   ne change jamais de contenu : rien ne bouge tant qu'on ne le remplace pas.
 - **Outils de manifeste** (`tools/make_manifests.py`, `tools/versions.py`) : modifiés et testés dans le
-  dépôt privé (`tools/release/`), dont la CI vérifie que `public_repo/tools/` en est une copie exacte ;
-  ils arrivent ici par la synchronisation habituelle de `public_repo/` (pull request).
+  dépôt privé (`base/tools/release/`), dont la CI vérifie que `base/public_repo/tools/` en est une copie exacte ;
+  ils arrivent ici avec le modèle, réinstancié (étape 1 bis) puis proposé par pull request.
 - **Actions** : pour chaque action, prendre une version publiée depuis au moins deux semaines, puis
   `gh api repos/<propriétaire>/<action>/git/ref/tags/<tag>` (si `object.type` vaut `tag`, suivre
   `gh api repos/<propriétaire>/<action>/git/tags/<sha>`) et remplacer le SHA et le commentaire

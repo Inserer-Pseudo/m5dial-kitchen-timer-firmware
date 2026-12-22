@@ -2,10 +2,12 @@
 
 `signing_pubkey.pem` est la **clé publique** RSA-3072 (Secure Boot v2) qui vérifie les applications
 publiées dans ce dépôt. Elle est ajoutée lors de la mise en place
-([MAINTAINERS.md](../MAINTAINERS.md), étape 1), extraite de la clé privée par :
+([MAINTAINERS.md](../MAINTAINERS.md), étapes 1 et 1 bis) : extraite de la clé privée dans le dossier du
+produit du dépôt privé, puis copiée ici par `instantiate_public_repo.py --public-key`. Le modèle du
+socle n'en contient aucune.
 
 ```sh
-espsecure extract-public-key --version 2 --keyfile <clé privée> keys/signing_pubkey.pem
+espsecure extract-public-key --version 2 --keyfile <clé privée> <dossier du produit>/keys/signing_pubkey.pem
 ```
 
 Elle sert à trois choses :
