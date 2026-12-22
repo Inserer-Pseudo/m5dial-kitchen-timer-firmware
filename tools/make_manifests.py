@@ -13,7 +13,7 @@ directory holding bootloader.bin, partition-table.bin and ota_data_initial.bin f
 Output directory (must not exist, or be empty)::
 
     manifest.json                         device manifest, schema 1 (read by ota_manifest_parse)
-    m5dial-kitchen-timer-<app>-<tag>.bin  the signed app, under its published name
+    <app>-<tag>.bin  the signed app, under its published name
     bootloader.bin, partition-table.bin, ota_data_initial.bin
     SHA256SUMS                            sha256sum -c format, for every file above
     webinstall/manifest.json              ESP Web Tools manifest (paths relative to the site root)
@@ -24,7 +24,7 @@ Refuses to produce anything when:
 - the image does not end with a valid Secure Boot v2 signature sector (an unsigned release image
   stops at boot, ADR-13), or the signed digest does not match the image;
 - a flashed part overlaps another one or an NVS partition (an install without erase must keep
-  settings, Wi-Fi and timers, ADR-14), or the app does not fit its OTA slot;
+  settings, Wi-Fi and the application data, ADR-14), or the app does not fit its OTA slot;
 - the device manifest would be rejected by the device's own parser (same rules as ota_logic.c:
   field lengths, printable ASCII, https URL under the release prefix, size, <= 4096 bytes).
 """
@@ -53,8 +53,7 @@ URL_LEN = 256                # OTA_URL_LEN
 RELEASED_LEN = 16
 NOTES_MAX = 512              # characters; notes are informative, the device skips them
 
-APP_ASSET = "m5dial-kitchen-timer-{app}-{tag}.bin"
-WEB_NAME = "Minuteur M5Dial"
+APP_ASSET = "{app}-{tag}.bin"   # the app id is the product (ADR-21): hello-v0.1.0.bin
 WEB_CHIP_FAMILY = "ESP32-S3"
 PARTS = ("bootloader.bin", "partition-table.bin", "ota_data_initial.bin")
 
@@ -239,7 +238,8 @@ def _overlaps(a0: int, a1: int, b0: int, b1: int) -> bool:
 
 
 def make(tag: str, app: str, app_bin: Path, flasher_args: Path, parts_dir: Path, repo: str, notes: Path,
-         out: Path, min_version: Optional[str] = None, released: Optional[str] = None) -> dict:
+         out: Path, min_version: Optional[str] = None, released: Optional[str] = None,
+         title: Optional[str] = None) -> dict:
     """Write everything into @p out and return the device manifest."""
     if not versions.is_release_tag(tag):
         raise ReleaseError(f"tag {tag!r} is not vX.Y.Z or vX.Y.Z-rc.N")
@@ -321,7 +321,7 @@ def make(tag: str, app: str, app_bin: Path, flasher_args: Path, parts_dir: Path,
     for name, src in sources.items():
         shutil.copyfile(src, fw_dir / published[name])
     web = {
-        "name": WEB_NAME,
+        "name": title or app,
         "version": tag,
         "new_install_prompt_erase": True,
         "new_install_improv_wait_time": 0,
@@ -338,7 +338,8 @@ def make(tag: str, app: str, app_bin: Path, flasher_args: Path, parts_dir: Path,
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--tag", required=True, help="release tag, vX.Y.Z or vX.Y.Z-rc.N")
-    ap.add_argument("--app", required=True, help="application id of the build (manifest 'app'), e.g. timer")
+    ap.add_argument("--app", required=True, help="application id of the build (manifest 'app'): the product, e.g. hello")
+    ap.add_argument("--title", help="name shown by the web installer (default: the app id)")
     ap.add_argument("--app-bin", required=True, type=Path, help="SIGNED app image")
     ap.add_argument("--flasher-args", required=True, type=Path, help="build/flasher_args.json")
     ap.add_argument("--parts-dir", required=True, type=Path, help="directory with " + ", ".join(PARTS))
@@ -350,7 +351,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = ap.parse_args(argv)
     try:
         m = make(args.tag, args.app, args.app_bin, args.flasher_args, args.parts_dir, args.repo, args.notes,
-                 args.out, args.min_version, args.released)
+                 args.out, args.min_version, args.released, args.title)
     except (ReleaseError, OSError, ValueError) as exc:
         print(f"make_manifests: error: {exc}", file=sys.stderr)
         return 1

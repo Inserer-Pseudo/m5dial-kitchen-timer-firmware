@@ -3,7 +3,7 @@
 Firmware officiel du **Minuteur M5Dial**, un minuteur de cuisine multi-minuteurs pour le
 [M5Stack Dial](https://docs.m5stack.com/en/core/M5Dial) (ESP32-S3, écran rond 240 × 240, molette,
 écran tactile) : jusqu'à quatre minuteurs en parallèle, préréglages (thé, œufs, pâtes, riz…), alarme
-sonore et vibrante, veille et extinction automatiques sur batterie.
+sonore, veille et extinction automatiques sur batterie.
 
 Ce dépôt ne contient que les **binaires publiés**, leurs manifestes, l'installateur web et le workflow
 qui les produit. Le code source est privé ; chaque version publiée ici est **compilée par le workflow
@@ -51,7 +51,7 @@ Chaque version contient :
 
 | Fichier | Rôle |
 |---|---|
-| `m5dial-kitchen-timer-timer-vX.Y.Z.bin` | application signée (installée par l'installateur web et par la mise à jour Wi-Fi) |
+| `timer-vX.Y.Z.bin` | application signée (installée par l'installateur web et par la mise à jour Wi-Fi) ; `m5dial-kitchen-timer-timer-vX.Y.Z.bin` jusqu'à la v0.3.0 |
 | `bootloader.bin`, `partition-table.bin`, `ota_data_initial.bin` | parties écrites par l'installateur web |
 | `manifest.json` | manifeste lu par le Dial (version, adresse, taille, SHA-256) |
 | `SHA256SUMS` | empreintes SHA-256 de tous les fichiers ci-dessus |
@@ -70,7 +70,7 @@ Chaque version contient :
    [esptool](https://github.com/espressif/esptool), `pip install esptool`) :
 
    ```sh
-   espsecure verify-signature --version 2 --keyfile keys/signing_pubkey.pem m5dial-kitchen-timer-timer-vX.Y.Z.bin
+   espsecure verify-signature --version 2 --keyfile keys/signing_pubkey.pem timer-vX.Y.Z.bin
    ```
 
    La sortie doit indiquer `Signature block 0 verification successful using the supplied key (RSA)`.
